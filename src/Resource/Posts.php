@@ -188,6 +188,13 @@ class Posts extends AbstractResource
      * `image_fit` (`action` is `cropped`, `kept` or `crop_failed`, with
      * `platform`, `media_url`, `ratio`, `target` and `crop_url`).
      *
+     * A top-level body field the endpoint does not read is no error, but
+     * the `warnings` array then starts with an `ignored_fields` entry whose
+     * `fields` lists them (e.g. `['platforms']`, at most 20, each cut to 64
+     * characters); nothing under them was saved. Channel options go at the
+     * top level (`'linkedin' => ['first_comment' => '...']`), not under
+     * `platforms`.
+     *
      * `comment_dm_automation` binds a comment-to-DM automation to the post
      * (Instagram or Facebook must be in `channels`): a keyword in a comment
      * is answered with a DM, once per person, with an optional public reply
@@ -271,7 +278,9 @@ class Posts extends AbstractResource
      * images: `'keep'` gives the original back, `'crop'` crops an image that
      * was kept. Like `create()`, the response can carry a top-level
      * `warnings` array with `image_fit` entries when the update changes the
-     * images or `media_fit`.
+     * images or `media_fit`, and an `ignored_fields` entry first when the
+     * body has top-level fields the update does not read (listed in
+     * `fields`).
      *
      * Scheduling or editing an X link post can throw the same `402
      * x_credits_insufficient` gate described on `create()`.
@@ -292,6 +301,17 @@ class Posts extends AbstractResource
      * or `['tags' => []]` removes them all. An update that sends only `tags`
      * works on every post, published ones included. To change a few tags on
      * many posts at once, use `$client->tags->apply()`.
+     *
+     * `link_url` (http or https) sets the link card (LinkedIn and Facebook
+     * text posts), as on `create()`: the same URL as stored keeps the stored
+     * title, description and thumbnail; another URL starts a new card with
+     * only this request's link fields; `['link_url' => null]` (or `''`)
+     * removes the card, and omitting the key leaves it untouched.
+     * `link_title`, `link_description` and `link_thumbnail_url`: a string
+     * sets it, `null` (or `''`) clears it; without `link_url` they change
+     * the stored card (a post without a card answers `400`).
+     * `link_thumbnail_url` must be http or https: unlike `create()`, which
+     * drops a bad thumbnail, an update answers `400`.
      *
      * `409` answers, where nothing is changed: `post_publishing` while the
      * post is publishing (status `posting`) or a retry publishes one of its

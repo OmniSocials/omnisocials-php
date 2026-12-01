@@ -58,7 +58,7 @@ The API allows **100 requests per minute** per API key. When you exceed it, the 
 
 ## Return values
 
-Methods return the parsed response body as-is, decoded to associative arrays: single items come back as `['data' => [...]]`, lists as `['data' => [...], 'pagination' => [...]]`, and some responses carry extra sibling keys (media uploads include `compatibility`, PDF uploads include `slides` and `media_ids`, post creates targeting X with a URL in the text include `warnings`). Endpoints that respond `204 No Content` (deletes) return `null`.
+Methods return the parsed response body as-is, decoded to associative arrays: single items come back as `['data' => [...]]`, lists as `['data' => [...], 'pagination' => [...]]`, and some responses carry extra sibling keys (media uploads include `compatibility`, PDF uploads include `slides` and `media_ids`, post create and update answers can include `warnings`: `x_url_post_credits`, `image_fit` and `ignored_fields`). Endpoints that respond `204 No Content` (deletes) return `null`.
 
 ## Posts
 
@@ -106,7 +106,7 @@ $client->posts->update($proposal['data']['id'], ['draft' => false]);
 
 ### Comment-to-DM automations
 
-Answer a keyword in an Instagram comment with a DM, once per person, with an optional public reply under the comment. Pass `'comment_dm_automation'` on `create()` (Instagram must be in `channels`) and the automation is bound to that post; it starts listening once the post is live. Needs the opt-in `automations:write` scope on the key. `$client->automations` manages the automations themselves (`list`, `get`, `create`, `update`, `delete`) and reads their activity (`listEvents`, `automations:read`). On `update()`, `'comment_dm_automation'` as an array replaces the post's automation and `null` removes it. Instagram rules: one private reply per comment, within 7 days; OmniSocials caps sends at 700 DMs an hour per account, and an answer over the cap waits in a queue for up to a day.
+Answer a keyword in an Instagram comment with a DM, once per person, with an optional public reply under the comment. Pass `'comment_dm_automation'` on `create()` (Instagram must be in `channels`) and the automation is bound to that post; it starts listening once the post is live. Needs the opt-in `automations:write` scope on the key. `$client->automations` manages the automations themselves (`list`, `get`, `create`, `update`, `delete`) and reads their activity and results (`listEvents`, `results`, `eventStory`, `automations:read`). On `update()`, `'comment_dm_automation'` as an array replaces the post's automation and `null` removes it. Instagram rules: one private reply per comment, within 7 days; OmniSocials caps sends at 700 DMs an hour per account, and an answer over the cap waits in a queue for up to a day.
 
 ```php
 $post = $client->posts->create([
@@ -134,6 +134,47 @@ foreach ($events['data'] as $event) {
 ```
 
 The events response is `['data', 'counts', 'pagination']`, not the plain list: `counts` is the number of events per outcome (`sent`, `skipped`, `failed`, `pending`, `queued`, `opted_out`, `waiting`). An automation can also listen on a post published outside OmniSocials (`$client->automations->create(['instagram_media_id' => ..., 'actions' => ...])`), on the next post the workspace publishes (`'trigger' => ['scope' => 'next_post']`) or on every post (`'scope' => 'any'`), and on DMs and story replies (`'trigger' => ['kinds' => ['dm', 'story_reply'], ...]`).
+
+`'match' => 'word'` (the default) takes the keyword as a whole word in the forms people write it: capitals, accents and fancy letters, longer letter runs like "guideee", a plural or a common ending like "guides". It never matches part of another word ("linkedin" does not match "link") and does not catch typos. An event that matched another form carries `$event['match']` (`['keyword' => 'link', 'word' => 'LINKS']`).
+
+A link button under the DM (`'button'` in `'dm'`, Instagram and Facebook) sends the link as a button: `'title'` holds 1 to 20 characters, `'url'` is an `https://` address of up to 900 characters (an `http://` address is a `400 validation_error`; the answer carries the parsed address, so a space becomes `%20`). With a button the DM text holds 640 characters (else 1000). The button opens a short link on OmniSocials that counts the tap and forwards to your address (for 60 days after the DM and while your organisation has a plan; a link checker never counts), so `stats['linked']` counts the answers sent with a button and `stats['clicked']` the ones tapped (`stats['follow_up_clicks']` does the same for the follow-up's button when its address starts with `https://`; a link written in the DM text itself is never counted). Instagram shows the button on every answer; on Facebook a DM answer in Messenger has the button, while a comment answer carries the address on its own line under the text (not counted). X has no buttons in DMs: a button there is a `400 dm_button_not_supported`. On `update()`, `'button' => null` removes it and leaving it out keeps it. A post's `'comment_dm_automation'` takes no button: set it with `$client->automations->create()` or `update()` (a later post update keeps a stored one).
+
+```php
+$automation = $client->automations->create([
+    'post_id' => '1024',
+    'trigger' => ['keywords' => ['guide']],
+    'actions' => [
+        'dm' => [
+            'text' => 'Here is the guide you asked for.',
+            'button' => ['title' => 'Get the guide', 'url' => 'https://example.com/guide'],
+        ],
+    ],
+]);
+
+// Who tapped the button, and who wrote back within 7 days
+$tapped = $client->automations->listEvents($automation['data']['id'], ['filter' => 'clicked']);
+print_r($tapped['counts']); // ['sent' => 40, 'clicked' => 12, 'answered' => 5]
+```
+
+`$client->automations->results()` reads what an automation did in a period, step by step: `period` is `7d`, `30d` (default) or `all`, and `time_zone` (an IANA name, default UTC) sets the days of the series. Each day of `series` has one count per step (`sent`, `clicked`, `commented`, `answered`, `not_sent`, `tapped`, `got_link`, `follow_ups`), and `posts` lists the posts that went live through OmniSocials on the automation's channel in the period (at most 9). `listEvents()` also takes `'outcome' => 'not_sent'` (skipped and failed together). `$client->automations->eventStory($id, $eventId)` gives one person's whole story: the event, what they wrote, the post, the DM and the conversation after it (`messages`, and `said` for a DM, need the `inbox:read` scope; without it they are `null`).
+
+```php
+$results = $client->automations->results($automationId, ['period' => '7d', 'time_zone' => 'Europe/Amsterdam']);
+$steps = $results['data']['steps'];
+echo "{$steps['commented']} commented, {$steps['got_dm']} got the DM, {$steps['clicked']} tapped the link\n";
+foreach ($results['data']['not_sent'] as $row) {
+    echo "{$row['count']} not sent: {$row['label']}\n";
+}
+foreach ($results['data']['series'] as $day) {
+    echo "{$day['day']}: {$day['sent']} sent, {$day['clicked']} tapped\n";
+}
+
+$story = $client->automations->eventStory($automationId, $tapped['data'][0]['id'])['data'];
+echo $story['said'] . "\n";
+foreach ($story['messages'] ?? [] as $message) {
+    echo "{$message['at']} {$message['direction']}: {$message['text']}\n";
+}
+```
 
 Follow first (`'follow_gate'` in the actions, Instagram only) sends the link only to people who follow the account. On a comment the private reply is a first message with one button; a tap makes OmniSocials ask Instagram whether the person follows. A follower gets the DM text, anyone else gets the `not_following` message with its button, and every later tap checks again. A DM or a story reply is checked at once. When Instagram gives no answer the link goes out anyway. Texts hold 640 characters and buttons 20; leave them out for the defaults. A person who has not followed yet is an event with outcome `waiting` and `$event['follow_gate']` (`state`, `taps`, `followed`, `checked`, `after_ask`); `stats['followed']` counts the people who followed after the ask. `'enabled' => true` on a Facebook or X automation is a `400 follow_gate_instagram_only`.
 

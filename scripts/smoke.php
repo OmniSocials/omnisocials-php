@@ -169,7 +169,7 @@ $surface = [
     ],
     'automations' => [
         'class' => OmniSocials\Resource\Automations::class,
-        'methods' => ['list', 'get', 'create', 'update', 'delete', 'listEvents'],
+        'methods' => ['list', 'get', 'create', 'update', 'delete', 'listEvents', 'results', 'eventStory'],
     ],
     'ads' => [
         'class' => OmniSocials\Resource\Ads::class,
