@@ -1,0 +1,32 @@
+# Version updates for Composer, once a week, for composer.json.
+# Today composer.json asks only for PHP and two PHP extensions (curl, json), and
+# Dependabot does not update those. So this entry opens no pull requests until a
+# package is added to require or require-dev.
+# Two groups keep the pull requests few: one pull request for minor and patch updates,
+# and one for major updates.
+# Every pull request waits 7 days after a release (cooldown), the same rule as the
+# website and the Raycast extension.
+# Pull requests go to main, the default branch, so there is no target-branch key.
+# Security fixes still come from Dependabot alerts and security updates.
+# No github-actions entry: this repo has no .github/workflows folder.
+version: 2
+updates:
+  - package-ecosystem: "composer"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      composer-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      composer-major:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
