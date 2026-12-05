@@ -36,32 +36,25 @@ class Media extends AbstractResource
      * for images, 100MB request cap overall; use `uploadFromUrl()` or
      * `createUploadUrl()` for larger videos, up to 1GB).
      *
-     * `file` is either a filesystem path or the raw file contents as a
-     * string. When it is not an existing file path it is treated as raw
-     * bytes (pass `filename` so the API can detect the type). A PDF is
-     * rasterized into image slides and returned as a carousel
-     * (`slides` + `media_ids`); pass `pdf_mode` => 'document' to keep it as
-     * ONE item of type "document" whose single id in `media_ids` expands into
-     * every page.
+     * Give the file in one of three ways:
+     * - `path`: a file on disk (a string path or an SplFileInfo);
+     * - `contents`: the raw file contents as a string (pass `filename` so the
+     *   API can detect the type);
+     * - `file`: a CURLFile or SplFileInfo (a file on disk), or a string of raw
+     *   contents, as `contents`.
+     * A string in `file` is never opened as a path: one that names an
+     * existing file is refused (use `path`), so bytes that came from a user
+     * can never make the SDK upload a file of your server (security scan
+     * 2026-12-01, F97). A PDF is rasterized into image slides and returned as
+     * a carousel (`slides` + `media_ids`); pass `pdf_mode` => 'document' to
+     * keep it as ONE item of type "document" whose single id in `media_ids`
+     * expands into every page.
      *
-     * @param array{file: string, filename?: string, name?: string, folder?: string, folder_id?: string, pdf_mode?: 'slides'|'document'} $params
+     * @param array{path?: string|\SplFileInfo, contents?: string, file?: string|\CURLFile|\SplFileInfo, filename?: string, name?: string, folder?: string, folder_id?: string, pdf_mode?: 'slides'|'document'} $params
      */
     public function upload(array $params): mixed
     {
-        $file = $params['file'] ?? null;
-        if (!is_string($file) || $file === '') {
-            throw new \InvalidArgumentException(
-                "The 'file' param is required: a filesystem path or the raw file contents as a string."
-            );
-        }
-
-        $filename = $params['filename'] ?? null;
-        if (is_file($file)) {
-            $filePart = new \CURLFile($file, null, $filename ?? basename($file));
-        } else {
-            $filePart = new \CURLStringFile($file, $filename ?? 'upload.bin');
-        }
-
+        $filePart = $this->uploadPart($params);
         $fields = ['file' => $filePart];
         foreach (['name', 'folder', 'folder_id', 'pdf_mode'] as $key) {
             if (isset($params[$key])) {
@@ -70,6 +63,67 @@ class Media extends AbstractResource
         }
 
         return $this->client->postMultipart('/media/upload', $fields);
+    }
+
+    /**
+     * The multipart file part of upload(). Decides by the parameter and the
+     * type, never by whether a string happens to name a file.
+     */
+    private function uploadPart(array $params): \CURLFile|\CURLStringFile
+    {
+        $filename = isset($params['filename']) ? (string) $params['filename'] : null;
+        $given = array_values(array_filter(
+            ['path', 'contents', 'file'],
+            static fn (string $key): bool => array_key_exists($key, $params) && $params[$key] !== null
+        ));
+        if (count($given) !== 1) {
+            throw new \InvalidArgumentException(
+                "Pass exactly one of 'path' (a file on disk), 'contents' (the raw file contents) or 'file'."
+            );
+        }
+        $key = $given[0];
+        $value = $params[$key];
+
+        if ($value instanceof \CURLFile) {
+            if ($key !== 'file') {
+                throw new \InvalidArgumentException("A CURLFile goes in 'file'.");
+            }
+            return $filename === null ? $value : new \CURLFile($value->getFilename(), $value->getMimeType() ?: null, $filename);
+        }
+        if ($value instanceof \SplFileInfo) {
+            if ($key === 'contents') {
+                throw new \InvalidArgumentException("'contents' takes the raw file contents as a string; pass a file as 'path'.");
+            }
+            $value = $value->getPathname();
+            $key = 'path';
+        }
+        if (!is_string($value) || $value === '') {
+            throw new \InvalidArgumentException(
+                "The file is required: 'path' (a file on disk), 'contents' (the raw file contents as a string) or 'file'."
+            );
+        }
+
+        if ($key === 'path') {
+            if (!is_file($value) || !is_readable($value)) {
+                throw new \InvalidArgumentException("'path' is not a readable file.");
+            }
+            return new \CURLFile($value, null, $filename ?? basename($value));
+        }
+        if ($key === 'file' && self::namesAFile($value)) {
+            throw new \InvalidArgumentException(
+                "'file' takes the raw file contents and this string names a file. Pass a file on disk as 'path' => ..."
+            );
+        }
+        return new \CURLStringFile($value, $filename ?? 'upload.bin');
+    }
+
+    /** True when a string could be, and is, the path of an existing file. */
+    private static function namesAFile(string $value): bool
+    {
+        if (strlen($value) > 4096 || str_contains($value, "\0") || preg_match('/[\r\n]/', $value) === 1) {
+            return false; // file contents, not a path
+        }
+        return @is_file($value);
     }
 
     /**

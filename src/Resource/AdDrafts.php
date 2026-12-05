@@ -32,11 +32,13 @@ class AdDrafts extends AbstractResource
      * or through the API only `lead_generation`, `conversions`, `messages`
      * or `calls` (`ads->capabilities()` says per network what each `needs`).
      * `platforms` lists network keys (`meta`, `pinterest`, `tiktok`,
-     * `linkedin`, `x`, `google`) or `['platform' => ..., 'budget_amount' =>
+     * `linkedin`, `x`, `google`, `reddit`, `openai`, `microsoft`) or `['platform' => ..., 'budget_amount' =>
      * ..., 'ad_account_id' => ..., 'settings' => [...]]` per network;
      * `settings` holds `optimization` (`conversion`, `bidding`,
      * `attribution`), `messaging`, `calls`, `lead_form_id`, `google`
-     * (`kind`, `search`, `performance_max`) and `meta` (`budget_level`).
+     * (`kind`, `search`, `performance_max`), `microsoft` (`kind` `audience`
+     * or `search`, and for search `search` with `keywords`,
+     * `negative_keywords` and `search_partners`) and `meta` (`budget_level`).
      * `budget` is the daily amount per network, `['amount' => 10, 'currency'
      * => 'EUR']`. `schedule` is `['duration_days' => 7]` (null runs until it
      * is stopped). `targeting` needs `countries`; `'automatic_audience' =>
@@ -48,7 +50,9 @@ class AdDrafts extends AbstractResource
      * `network` extras per network (Meta `lead_form_id`, `primary_texts`,
      * `headlines`, `creative_features`, `media_ref`, `partnership`; TikTok
      * `spark_auth_code`, `lead_form_id`, `media_ref`; LinkedIn and
-     * Pinterest `lead_form_id`; Google `responsive_search_ad`) and, on Meta,
+     * Pinterest `lead_form_id`; Google `responsive_search_ad`; Microsoft
+     * `business_name`, `long_headline`, `logo`, `responsive_search_ad`;
+     * ChatGPT `context_hints`) and, on Meta,
      * `'placement_media' => ['stories_reels' => [...]]` (an upright 9:16
      * file for Stories and Reels).
      *

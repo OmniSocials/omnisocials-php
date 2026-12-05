@@ -50,6 +50,9 @@ class Ads extends AbstractResource
     /** "Create an ad" drafts. */
     public readonly AdDrafts $drafts;
 
+    /** Ad creatives: the ad types with an example each, and versions made in your brand. */
+    public readonly AdCreatives $creatives;
+
     /** Campaigns, ad sets and ads as the network has them, and the import of campaigns made outside OmniSocials. */
     public readonly AdObjects $objects;
 
@@ -114,6 +117,7 @@ class Ads extends AbstractResource
     {
         parent::__construct($client);
         $this->drafts = new AdDrafts($client);
+        $this->creatives = new AdCreatives($client);
         $this->objects = new AdObjects($client);
         $this->targeting = new AdTargeting($client);
         $this->audiences = new AdAudiences($client);
@@ -335,7 +339,12 @@ class Ads extends AbstractResource
      * `totals.spend` is null when the campaigns use more than one currency
      * (`totals.currency` names the one currency); read `totals_by_currency`,
      * one row per currency with `currency`, `spend`, `impressions` and
-     * `clicks`. Requires `ads:read`.
+     * `clicks`, as the networks report it. `totals_converted` (`currency`,
+     * `spend`, `unconverted`) is the spend of every currency in
+     * `display_currency`: each day's spend at that day's ECB euro reference
+     * rate; spend in a currency without an ECB rate stays in `unconverted`
+     * (its own units) and is not in `spend`. Both are null when no currency
+     * is known. Requires `ads:read`.
      */
     public function overview(): mixed
     {

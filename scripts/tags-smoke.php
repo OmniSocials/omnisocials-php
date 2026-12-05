@@ -9,7 +9,8 @@
  *
  * Verifies the method, path, query and body of tags->list/create/update/
  * delete/apply, analytics->tags, the `tag` filter on posts->list and
- * analytics->overview, `tags` on posts->create/update (an empty list is sent
+ * analytics->overview (and its timezone and include_outside_posts),
+ * `tags` on posts->create/update (an empty list is sent
  * as `[]`), and that a 409 `tag_exists` keeps the existing tag in the body.
  */
 
@@ -190,6 +191,17 @@ try {
         $body = $e->getBody();
         check(is_array($body) && ($body['error']['tag']['id'] ?? null) === 12, 'tag_exists keeps the existing tag in the body');
     }
+
+    // timezone and include_outside_posts on the overview (2026-12-05); false is sent, not dropped.
+    $requests();
+    $client->analytics->overview(['period' => '7d', 'timezone' => 'Europe/Amsterdam', 'include_outside_posts' => false]);
+    $client->analytics->overview(['include_outside_posts' => true]);
+    $sent = $requests();
+    check(
+        $sent[0]['uri'] === '/v1/analytics/overview?period=7d&timezone=Europe%2FAmsterdam&include_outside_posts=false',
+        'analytics->overview sends timezone and include_outside_posts=false'
+    );
+    check($sent[1]['uri'] === '/v1/analytics/overview?include_outside_posts=true', 'analytics->overview sends include_outside_posts=true');
 } finally {
     proc_terminate($server);
     proc_close($server);

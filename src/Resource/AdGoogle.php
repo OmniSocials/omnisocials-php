@@ -35,7 +35,9 @@ class AdGoogle extends AbstractResource
 
     /**
      * `GET /ads/google/keywords` - search keywords and negative keywords
-     * (`external_campaign_id`, `external_ad_set_id`).
+     * (`external_campaign_id`, `external_ad_set_id`). Also for a Microsoft
+     * Advertising ad account (the ad set id as the tree gives it,
+     * campaign-adgroup).
      *
      * @param array<string, mixed> $params
      */
@@ -87,7 +89,8 @@ class AdGoogle extends AbstractResource
     }
 
     /**
-     * `GET /ads/google/labels` - labels.
+     * `GET /ads/google/labels` - labels. Also for a Microsoft Advertising
+     * ad account.
      *
      * @param array{ad_account_id: int|string} $params
      */

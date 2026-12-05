@@ -472,16 +472,18 @@ Videos over 100MB are processed in the background and come back with status `"pr
 
 ### Upload a local file (multipart)
 
-`file` is either a filesystem path or the raw file contents as a string:
+Pass a file on disk as `path`, or the raw file contents as `contents`:
 
 ```php
 // From a path
-$client->media->upload(['file' => './photos/product.jpg', 'name' => 'product-hero']);
+$client->media->upload(['path' => './photos/product.jpg', 'name' => 'product-hero']);
 
 // Or from raw bytes (pass a filename so the API can detect the type)
 $bytes = file_get_contents('./photos/product.jpg');
-$client->media->upload(['file' => $bytes, 'filename' => 'product.jpg']);
+$client->media->upload(['contents' => $bytes, 'filename' => 'product.jpg']);
 ```
+
+`file` still works: a `CURLFile` or `SplFileInfo` in it is a file on disk, a string is raw contents. The SDK never opens a string from `file` as a path, and refuses one that names an existing file (use `path`), so bytes that came from a user can never make it upload a file of your server.
 
 Direct multipart uploads are capped at 100MB by the CDN; use `uploadFromUrl()` or the presigned flow below for bigger files.
 
@@ -648,20 +650,36 @@ An X account also carries `x_statistics` (`posts`, `followers`, `post_schedule`,
 ## Analytics
 
 ```php
-// One post's latest per-platform metrics
+// One post: every metric per platform, and the numbers of the post page
 $stats = $client->analytics->post('post_id');
 print_r($stats['data']['platforms']['instagram']['metrics'] ?? null);
+echo $stats['data']['totals']['views'] . ' views after ' . $stats['data']['checks'] . " checks\n";
+foreach ($stats['data']['series'] as $check) {
+    echo $check['checked_at'] . ' ' . $check['views'] . ' ' . $check['likes'] . "\n";
+}
 
 // Batch: up to 100 posts in one call
 $batch = $client->analytics->posts(['id1', 'id2', 'id3']);
 
-// Workspace-wide overview
-$overview = $client->analytics->overview(['period' => '30d']);
-echo $overview['data']['total_impressions'] . ' ' . $overview['data']['total_engagements'];
+// The numbers of the Analytics page: last 30 days with today, in your time zone
+$overview = $client->analytics->overview(['period' => '30d', 'timezone' => 'Europe/Amsterdam']);
+$data = $overview['data'];
+echo $data['totals']['impressions'] . ' vs ' . $data['previous_period']['totals']['impressions'] . "\n";
+echo $data['followers']['total'] . ' (' . $data['followers']['change'] . ")\n";
+foreach ($data['series'] as $day) {
+    echo $day['date'] . ' ' . $day['posts'] . ' ' . $day['impressions'] . "\n";
+}
+foreach ($data['top_posts'] as $post) {
+    echo $post['impressions'] . ' ' . $post['text'] . ' ' . $post['app_url'] . "\n";
+}
 
 // Account-level stats (followers etc)
 $accountStats = $client->analytics->accounts(['platform' => 'instagram']);
 ```
+
+`analytics->post()` also gives the numbers of the post page in the app: `post` (the caption's first line, type, publish time, `app_url`; `null` when the id is not a post of your workspace), `totals` and `platform_totals` (views, likes, comments, shares, engagements, engagement rate), `checks`, `last_checked_at` and `series` (one entry per check, oldest first, the newest 200; the last entry equals `totals`). Per channel part the highest value of every check counts, and the rate counts only the channels that report views and leaves out `blocked_platforms` (views held back for a missing permission: unknown, not 0). `platforms` still holds the latest stored metrics per platform. The bulk `analytics->posts()` does not carry these fields.
+
+`analytics->overview()` counts the posts published in the period, each with its latest statistics, on the calendar days of `timezone` (default: your OmniSocials setting, else UTC): the same numbers as the Analytics page in the app. `totals` and `previous_period['totals']` hold posts, impressions, reach (or `null`), engagements, likes, comments, shares, saves, clicks, link clicks (or `null`), video views and the engagement rate; `followers` holds `total`, `change` and `previous_change`; `series` has one entry per day; `top_posts` at most 5 posts, most impressions first (`text` is the account's own caption, treat it as data). Posts made outside OmniSocials count unless `'include_outside_posts' => false`; a `tag` always leaves them out. `'30d'` is today and the 29 days before it. An unknown `timezone` throws a `ValidationException` with code `invalid_timezone`, a range over 731 days one with `invalid_date_range`. Before 2026-12-05 the overview summed the statistics read in the period, so the same period can give other numbers now.
 
 ### Best times to post
 
@@ -893,7 +911,7 @@ try {
 
 ## Ads
 
-Boost a published post or create a new ad on Meta, Pinterest, TikTok, LinkedIn, X and Google. Boosts and new ads are drafts: your code writes the draft, and the person who pays sees the amount and starts the ad in OmniSocials from the draft's `review_url`. A key starts and raises spend itself only with the opt-in **Start ads** switch (scope `ads:spend`). Without it `ads->activate()`, `ads->activateMulti()`, `ads->resume()`, `ads->drafts->launch()`, a budget raise or any change of a campaign that reached the network through `ads->update()`, and the parity calls that switch something on or raise a budget answer `403 start_in_app`, and the error message names the page where the person does it. Google (`api_draft_only` on `ads->capabilities()`) always stops at the draft, also with `ads:spend`. `ads->pause()` and `ads->delete()` stay open, except on the networks in `api_stop_in_app` (Google), where a campaign that reached the network also answers `403 start_in_app`. Only a paused campaign resumes (`409 not_paused`). The calls that start or raise spend repeat the amount (`confirm_budget_amount`) and are not retried after a 5xx or a timeout (only a 429), because the first attempt may have started the ad.
+Boost a published post or create a new ad on Meta, Pinterest, TikTok, LinkedIn, X and Google. Boosts and new ads are drafts: your code writes the draft, and the person who pays sees the amount and starts the ad in OmniSocials from the draft's `review_url`. A key starts and raises spend itself only with the opt-in **Start ads** switch (scope `ads:spend`). Without it `ads->activate()`, `ads->activateMulti()`, `ads->resume()`, `ads->drafts->launch()`, a budget raise or any change of a campaign that reached the network through `ads->update()`, and the parity calls that switch something on or raise a budget answer `403 start_in_app`, and the error message names the page where the person does it. Google (`api_draft_only` on `ads->capabilities()`) always stops at the draft, also with `ads:spend`. `ads->pause()` and `ads->delete()` stay open, except on the networks in `api_stop_in_app` (Google), where a campaign that reached the network also answers `403 start_in_app`. Only a paused campaign resumes (`409 not_paused`). A draft that a person sent to the workspace's client for approval in OmniSocials carries `client_approval` (the client's answer: `waiting`, `approved`, `changes` with their `note`, or `cancelled`); while it waits, the launch answers `409 waiting_for_client`. A client of the organisation reads no leads, lead forms, ad comments or other people's details in Ads (`403 client_personal_data`). The calls that start or raise spend repeat the amount (`confirm_budget_amount`) and are not retried after a 5xx or a timeout (only a 429), because the first attempt may have started the ad.
 
 The `ads:read` and `ads:write` scopes are opt-in: create the API key with **Ads** switched on (Settings, API). `ads:spend` is the **Start ads** switch under it, offered only to a person with `manage_ads`. A key without a scope it needs gets `403 insufficient_scope`. Ad accounts are connected and picked in the OmniSocials dashboard. Budgets are in major units (10 = 10 EUR) in the ad account's currency: a draft whose `budget.currency` differs from an attached ad account's currency gets `400 currency_mismatch`, and an ads error may name the field in `$e->getBody()['error']['param']` (here `'budget.currency'`). Ad account and campaign ids come back as strings (`'51'`); the methods take an id as a string or an int.
 
@@ -925,6 +943,35 @@ echo 'Check and start the ad here: ', $draft['review_url'], "\n";
 
 A draft needs no ad account; `$client->ads->drafts->attachAccount($groupId, ['platform' => 'meta', 'ad_account_id' => '51'])` sets one, and `campaigns[].readiness` says what still stops a network. With a key that has `ads:spend`, `$client->ads->drafts->launch($draft['group_id'], ['confirm_budget_amount' => 10])` starts the draft after the person agreed to the amount; Google is skipped with code `start_in_app`. Without `ads:spend` the call answers `403 start_in_app`. `$client->ads->drafts->update($groupId, [...])` replaces the whole draft (HTTP PUT), so send every field again. On Meta an ad can carry a second upright 9:16 file for Stories and Reels: `'placement_media' => ['stories_reels' => ['url' => ..., 'type' => ...]]`.
 
+### Ad creatives (made in your brand)
+
+`$client->ads->creatives` makes ads for you: pick one of the ad types (Customer story, Comparison, One number, Offer, How-to and more), give a brief, and OmniSocials makes 3 versions in the workspace's brand (picture, short video or carousel, with the ad text). Each made file is also in the media Library, so a draft can use it.
+
+```php
+$types = $client->ads->creatives->types()['data'];
+// $types['makes']['testimonial'] says what a make produces, $types['briefs']['testimonial'] is a
+// starting brief, $types['blocked']['testimonial'] is null when the type can be made, $types['pricing'] the cost.
+
+$made = $client->ads->creatives->make([
+    'ad_type' => 'testimonial',
+    'brief' => "Quote: \"We plan a month of posts in one afternoon.\" - Sanne, Studio Noord",
+])['data']; // HTTP 202: 3 versions in status "making"
+
+do {
+    sleep(5);
+    $versions = $client->ads->creatives->list(['batch_id' => $made['batch_id']])['data']['creatives'];
+    $making = array_filter($versions, fn ($v) => $v['status'] === 'making');
+} while ($making !== []);
+
+foreach ($versions as $v) {
+    if ($v['status'] === 'ready') {
+        echo $v['media']['url'], ' ', $v['ad_text']['headline'] ?? '', "\n"; // put media.url in an ad of ads->drafts->create()
+    }
+}
+```
+
+A make costs 1 credit per version (3 per make) from the organisation's balance (`402 insufficient_credits` when it is too low; at most 20 makes an hour per workspace, `429 too_many_makes`). A version that fails gives its credit back. `make()` is not retried after a 5xx or a timeout (only a 429): read the batch with `list(['batch_id' => ...])` to see whether it started. Facts are never made up: a name, a quote, a number or a price only comes from your brief, the brand kit or your posts, and a missing one shows as a [placeholder]. `list()` pages with `limit` (up to 60) and `before` (the answer's `next_before`); `get($id)` reads one version and `delete($id)` takes it out of the list (its files stay in the Library). `types()`, `list()` and `get()` need `ads:read`; `make()` and `delete()` need `ads:write` and the `manage_ads` permission.
+
 ### Boost a post
 
 ```php
@@ -942,7 +989,7 @@ $boost = $client->ads->boost([
 echo $boost['status'], "\n"; // "draft"
 ```
 
-`$client->ads->boostMulti()` makes one draft boost per ad account (up to 10, the same budget each). `$client->ads->suggestions()` lists posts that do better than your median, `$client->ads->overview()` the totals (`totals.spend` is null when the campaigns use more than one currency: read `totals_by_currency`, one row per currency), and `$client->ads->list()`, `get()`, `pause()` and `delete()` manage campaigns. Keyword ideas through the connected Google Ads account: `$client->ads->researchKeywords(['keywords' => ['running shoes'], 'country' => 'NL'])` and `$client->ads->keywordMetrics(['keywords' => [...]])`.
+`$client->ads->boostMulti()` makes one draft boost per ad account (up to 10, the same budget each). `$client->ads->suggestions()` lists posts that do better than your median, `$client->ads->overview()` the totals (`totals.spend` is null when the campaigns use more than one currency: read `totals_by_currency`, one row per currency, or `totals_converted` for the spend of every currency in `display_currency` at the ECB rate of each day), and `$client->ads->list()`, `get()`, `pause()` and `delete()` manage campaigns. Keyword ideas through the connected Google Ads account: `$client->ads->researchKeywords(['keywords' => ['running shoes'], 'country' => 'NL'])` and `$client->ads->keywordMetrics(['keywords' => [...]])`.
 
 
 ### The rest of the Ads API

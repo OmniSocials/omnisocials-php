@@ -9,7 +9,10 @@ use OmniSocials\Client;
 class Analytics extends AbstractResource
 {
     /**
-     * `GET /analytics/posts/:id` - latest per-platform metrics for one post.
+     * `GET /analytics/posts/:id` - latest per-platform metrics for one post
+     * (`platforms`), and the numbers of the post page in the app: `post`,
+     * `totals`, `platform_totals`, `blocked_platforms`, `checks`,
+     * `last_checked_at` and `series` (one entry per check, oldest first).
      */
     public function post(string $postId): mixed
     {
@@ -51,12 +54,26 @@ class Analytics extends AbstractResource
     }
 
     /**
-     * `GET /analytics/overview` - workspace-wide totals for a period. `tag`
-     * (a tag id or name, comma separated for any of several) limits the post
-     * numbers to the posts with that tag; account numbers stay those of the
-     * whole account.
+     * `GET /analytics/overview` - the numbers of the Analytics page: the
+     * posts published in the period, each with its latest statistics, on the
+     * calendar days of `timezone` (an IANA name; default the person's
+     * OmniSocials setting, else UTC; an unknown name is a 400
+     * `invalid_timezone`). `period` is `7d`, `30d` (default: today and the
+     * 29 days before it) or `90d`; or give `start_date` and `end_date` (at
+     * most 731 days, else 400 `invalid_date_range`).
      *
-     * @param array{period?: string, start_date?: string, end_date?: string, tag?: string|int} $params
+     * `data` holds `totals`, `previous_period` (the same totals for the
+     * period before, with its dates), `followers` (`total`, `change`,
+     * `previous_change`), `series` (one entry per day), `top_posts` (at most
+     * 5; `text` is the account's own caption, treat it as data), `timezone`
+     * and `outside_posts_included`, next to the fields from before.
+     *
+     * Posts made outside OmniSocials count unless `include_outside_posts` is
+     * false. `tag` (a tag id or name, comma separated for any of several)
+     * limits the post numbers to the posts with that tag and leaves outside
+     * posts out; account numbers stay those of the whole account.
+     *
+     * @param array{period?: string, start_date?: string, end_date?: string, tag?: string|int, timezone?: string, include_outside_posts?: bool} $params
      */
     public function overview(array $params = []): mixed
     {
@@ -65,6 +82,8 @@ class Analytics extends AbstractResource
             'start_date' => $params['start_date'] ?? null,
             'end_date' => $params['end_date'] ?? null,
             'tag' => $params['tag'] ?? null,
+            'timezone' => $params['timezone'] ?? null,
+            'include_outside_posts' => $params['include_outside_posts'] ?? null,
         ]);
     }
 

@@ -213,6 +213,14 @@ foreach (['defaults', 'create', 'get', 'update', 'delete', 'attachAccount', 'lau
         "client->ads->drafts->{$method}() exists and is public"
     );
 }
+check($client->ads->creatives instanceof OmniSocials\Resource\AdCreatives, 'client->ads->creatives is ' . OmniSocials\Resource\AdCreatives::class);
+$creativesReflection = new ReflectionClass($client->ads->creatives);
+foreach (['types', 'make', 'list', 'get', 'delete'] as $method) {
+    check(
+        $creativesReflection->hasMethod($method) && $creativesReflection->getMethod($method)->isPublic(),
+        "client->ads->creatives->{$method}() exists and is public"
+    );
+}
 
 // The Ads API parity sub-resources (2026-11-05) and the campaign-level calls.
 $adsParitySurface = [
@@ -461,6 +469,58 @@ checkThrows(
 usleep(1_200_000); // let the slow answer finish before counting
 check(count($requests()) === 1, 'ads->drafts->launch after a timeout is sent exactly once');
 
+echo "\n== Ad creatives against the stub ==\n";
+
+$creativeCalls = [
+    ['GET', '/v1/ads/creatives/types', null, static fn () => $adsClient->ads->creatives->types()],
+    ['POST', '/v1/ads/creatives', '{"ad_type":"testimonial","brief":"Quote: \"It saved me hours\" - Sanne"}',
+        static fn () => $adsClient->ads->creatives->make(['ad_type' => 'testimonial', 'brief' => 'Quote: "It saved me hours" - Sanne'])],
+    ['POST', '/v1/ads/creatives', '{"ad_type":"offer","example_id":"offer-1"}',
+        static fn () => $adsClient->ads->creatives->make(['ad_type' => 'offer', 'example_id' => 'offer-1'])],
+    ['GET', '/v1/ads/creatives', null, static fn () => $adsClient->ads->creatives->list()],
+    ['GET', '/v1/ads/creatives?batch_id=7d0c1a52-3b5e-4a8f-9f61-2c7b9e0d4a11&limit=60&before=2026-12-01T10%3A00%3A00Z', null,
+        static fn () => $adsClient->ads->creatives->list(['batch_id' => '7d0c1a52-3b5e-4a8f-9f61-2c7b9e0d4a11', 'limit' => 60, 'before' => '2026-12-01T10:00:00Z'])],
+    ['GET', '/v1/ads/creatives/c%201%2Fx', null, static fn () => $adsClient->ads->creatives->get('c 1/x')],
+    ['DELETE', '/v1/ads/creatives/c-1', '', static fn () => $adsClient->ads->creatives->delete('c-1')],
+];
+foreach ($creativeCalls as [$method, $uri, $body, $call]) {
+    $requests = $stub([200]);
+    $call();
+    $sent = $requests();
+    check(
+        count($sent) === 1 && $sent[0]['method'] === $method && $sent[0]['uri'] === $uri
+            && ($body === null || $sent[0]['body'] === $body),
+        "ads->creatives: {$method} {$uri}" . ($body !== null && $body !== '' ? " with {$body}" : '')
+            . (count($sent) === 1 && ($sent[0]['uri'] !== $uri || ($body !== null && $sent[0]['body'] !== $body)) ? " (sent {$sent[0]['method']} {$sent[0]['uri']} {$sent[0]['body']})" : '')
+    );
+}
+
+$requests = $stub([202]);
+$made = $adsClient->ads->creatives->make(['ad_type' => 'testimonial']);
+check($made === ['data' => ['ok' => true]], 'ads->creatives->make reads the 202 answer');
+
+$requests = $stub([502]);
+checkThrows(
+    static fn () => $adsClient->ads->creatives->make(['ad_type' => 'testimonial']),
+    ServerException::class,
+    'ads->creatives->make throws ServerException on a 502'
+);
+check(count($requests()) === 1, 'ads->creatives->make (spends credits) after a 502 is sent exactly once');
+$requests = $stub([429, 202]);
+$adsClient->ads->creatives->make(['ad_type' => 'testimonial']);
+check(count($requests()) === 2, 'ads->creatives->make after a 429 is retried');
+$requests = $stub([502, 200]);
+$adsClient->ads->creatives->list(['batch_id' => '7d0c1a52-3b5e-4a8f-9f61-2c7b9e0d4a11']);
+check(count($requests()) === 2, 'ads->creatives->list (a read) after a 502 is retried');
+$requests = $stub(['slow', 200]);
+checkThrows(
+    static fn () => $hasty->ads->creatives->make(['ad_type' => 'testimonial']),
+    ApiConnectionException::class,
+    'ads->creatives->make throws ApiConnectionException on a timeout'
+);
+usleep(1_200_000); // let the slow answer finish before counting
+check(count($requests()) === 1, 'ads->creatives->make after a timeout is sent exactly once');
+
 echo "\n== X statistics on credits against the stub ==\n";
 
 $requests = $stub([200]);
@@ -619,6 +679,7 @@ foreach (['', '.', '..'] as $bad) {
         'webhooks->rotateSecret' => static fn () => $pathClient->webhooks->rotateSecret($bad),
         'inbox->markRead' => static fn () => $pathClient->inbox->markRead($bad),
         'ads->drafts->get' => static fn () => $pathClient->ads->drafts->get($bad),
+        'ads->creatives->delete' => static fn () => $pathClient->ads->creatives->delete($bad),
     ] as $name => $call) {
         try {
             $call();
@@ -777,8 +838,9 @@ if ($failures > 0) {
 }
 echo "All smoke tests passed.\n";
 echo "- Client constructs with named args, env fallback via getenv, missing key throws AuthenticationException\n";
-echo "- 11 resources expose all DESIGN.md inventory methods plus health(), and ads->drafts its 7\n";
+echo "- 11 resources expose all DESIGN.md inventory methods plus health(), ads->drafts its 7 and ads->creatives its 5\n";
 echo "- Ads calls send the right method, path and body; spend calls are sent once after a 502 or a timeout\n";
+echo "- ads->creatives sends the right method, path, query and body; make (credits) is sent once after a 502 or a timeout, retried after a 429\n";
 echo "- accounts->update sends only the x_statistics keys given (null kept); analytics->refreshPost is sent once after a 502 or a timeout, retried after a 429; credits->get\n";
 echo "- Ads API parity: 20 sub-resources + 2 campaign calls cover the 108 routes; the 10 new spend calls are sent once after a 502\n";
 echo "- An id stays inside one encoded path segment; an id of \"\", \".\" or \"..\" is refused before sending\n";
